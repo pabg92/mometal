@@ -6,6 +6,7 @@
 //  3. Mach VM telemetry sanity check (phys_footprint, available_ram, total_ram)
 
 #include "ane_policy.hpp"
+#include "api_schemas.hpp"
 #include "attn_params.hpp"
 #include "memory_governor.hpp"
 #include "mometal_abi.h"
@@ -1016,6 +1017,35 @@ void test_wave8a_pure_cpp_text_and_fsm() {
     }
 }
 
+void test_qwen_boolean_tool_arguments() {
+    const auto schemas = mi::server_detail::extract_tool_schemas(mi::parse_json(R"({
+        "tools": [{"type": "function", "function": {"name": "flag", "parameters": {
+            "type": "object", "properties": {
+                "enabled": {"type": "boolean"}, "label": {"type": "string"},
+                "mixed": {"type": ["boolean", "string"]}, "other": {"type": "boolean"}
+            }
+        }}}]
+    })"));
+    for (const std::string value : {"True", "False", "true", "false"}) {
+        const std::string body = "<function=flag>\n<parameter=enabled>\n" + value + "\n</parameter>\n"
+                                 "<parameter=label>\n" + value + "\n</parameter>\n"
+                                 "<parameter=other>\nTRUE\n</parameter>\n"
+                                 "<parameter=mixed>\nTrue\n</parameter>\n"
+                                 "<parameter=extra>\nFalse\n</parameter>\n</function>";
+        std::string name, args;
+        const bool ok = mi::server_detail::parse_qwen_tool_call(body, schemas, name, args);
+        check(ok && name == "flag", "qwen_xml_flag_call");
+        if (!ok) continue;
+        const auto params = mi::parse_json(args);
+        const bool expected = value == "True" || value == "true";
+        check(params["enabled"].is_bool() && params["enabled"].as_bool() == expected, "qwen_xml_boolean");
+        check(params["other"].as_string() == "TRUE", "qwen_xml_invalid_boolean");
+        check(params["label"].as_string() == value, "qwen_xml_string");
+        check(params["mixed"].as_string() == "True" && params["extra"].as_string() == "False",
+              "qwen_xml_union_and_unknown");
+    }
+}
+
 void test_wave8b_pure_cpp_http_keepalive_and_tool_choice() {
     // Minimal CPU-only mock Model to exercise pure-C++20 server.cpp Keep-Alive & tool_choice on CI without Metal.
     class StubModel final : public mi::Model {
@@ -1309,6 +1339,7 @@ int main() {
     test_32slab_mask_invariant();
     test_wave5a_state_radix_and_io();
     test_wave8a_pure_cpp_text_and_fsm();
+    test_qwen_boolean_tool_arguments();
     test_wave8b_pure_cpp_http_keepalive_and_tool_choice();
     test_lfm3_chat_template_and_fsm();
     std::printf("test_v2_invariants: %d passed, %d failed\n", g_pass, g_fail);

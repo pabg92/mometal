@@ -184,6 +184,8 @@ inline bool parse_qwen_tool_call(const std::string& body, const ToolSchemaMap& s
             if (expected_type == "nullable_string") {
                 if (raw_val == "null") args_obj[pname] = nullptr;
                 else args_obj[pname] = raw_val;
+            } else if (expected_type == "boolean" && (raw_val == "True" || raw_val == "False")) {
+                args_obj[pname] = (raw_val == "True");
             } else if (expected_type != "string") {
                 try {
                     args_obj[pname] = parse_json(raw_val);
